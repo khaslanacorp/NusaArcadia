@@ -61,12 +61,13 @@ php artisan route:cache
 php artisan view:cache
 
 # Run migrations
-php artisan migrate --force
+APP_ENV=local php artisan migrate:fresh
+APP_ENV=production
 
 # Seed essential data on first run only (permissions, roles, superadmin)
 if [ ! -f /var/www/html/storage/.seeded ]; then
     echo "First run detected. Seeding essential data..."
-    php artisan db:seed
+    php artisan db:seed --force
 
     touch /var/www/html/storage/.seeded
     echo "Essential data seeded successfully!"
