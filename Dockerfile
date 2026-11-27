@@ -1,28 +1,93 @@
-FROM php:8.2-fpm-alpine AS app
-WORKDIR /var/www/html
+# Stage 1: Build Frontend Assets (needs PHP for wayfinder plugin)
+FROM php:8.3-cli-alpine AS frontend-builder
+
+# Install Node.js, npm, and PHP extension dependencies
+RUN apk add --no-cache nodejs npm \
+    libpng-dev libjpeg-turbo-dev freetype-dev libzip-dev \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install gd zip
+
+WORKDIR /app
+
+# Copy composer files and install PHP dependencies first (for artisan commands)
+COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist
+
+# Copy package files and install npm dependencies
+COPY package*.json ./
+RUN npm ci
+
+# Copy all Laravel files needed for the build
+COPY . .
+
+# Finish composer setup
+RUN composer dump-autoload --optimize
+
+# Build assets
+RUN npm run build
+
+# Stage 2: PHP Application
+FROM php:8.3-fpm-alpine AS production
 
 # Install system dependencies
 RUN apk add --no-cache \
-    libpng-dev \
-    tzdata \
-    zip \
-    git \
-    bash \
+    nginx \
     supervisor \
-    nginx
+    sqlite \
+    sqlite-dev \
+    libpng-dev \
+    libjpeg-turbo-dev \
+    freetype-dev \
+    libzip-dev \
+    oniguruma-dev \
+    curl \
+    bash
 
 # Install PHP extensions
-RUN docker-php-ext-install pdo pdo_sqlite
+RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install \
+    pdo_sqlite \
+    gd \
+    mbstring \
+    zip \
+    bcmath \
+    opcache
 
-# Copy application code
-COPY . /var/www/html
+# Install Composer
+COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
-# Copy configuration files
-COPY .docker/php.ini /usr/local/etc/php/php.ini
-COPY .docker/supervisor.conf /etc/supervisor/conf.d/supervisor.conf
+WORKDIR /var/www/html
+
+# Copy application files
+COPY --chown=www-data:www-data . .
+
+# Copy built assets from frontend stage
+COPY --from=frontend-builder --chown=www-data:www-data /app/public/build ./public/build
+
+# Remove dev files
+RUN rm -rf node_modules tests .git .github .cursor .docs .trae .vscode
+
+# Install production dependencies only
+RUN composer install --no-dev --optimize-autoloader --no-interaction
+
+# Copy Docker configuration files
+COPY .docker/nginx.conf /etc/nginx/http.d/default.conf
+COPY .docker/supervisor.conf /etc/supervisor.d/app.ini
+COPY .docker/php.ini /usr/local/etc/php/conf.d/custom.ini
 COPY .docker/www.conf /usr/local/etc/php-fpm.d/www.conf
-COPY .docker/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh
+COPY .docker/entrypoint.sh /entrypoint.sh
+
+# Set permissions
+RUN chmod +x /entrypoint.sh \
+    && chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache \
+    && chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache
+
+# Ensure database directory exists and is writable
+RUN mkdir -p /var/www/html/database \
+    && chown -R www-data:www-data /var/www/html/database \
+    && chmod -R 775 /var/www/html/database
 
 EXPOSE 80
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+
+ENTRYPOINT ["/entrypoint.sh"]
