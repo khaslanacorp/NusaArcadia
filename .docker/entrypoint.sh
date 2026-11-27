@@ -61,8 +61,7 @@ php artisan route:cache
 php artisan view:cache
 
 # Run migrations
-APP_ENV=local php artisan migrate:fresh
-APP_ENV=production
+php artisan migrate --force
 
 # Seed essential data on first run only (permissions, roles, superadmin)
 if [ ! -f /var/www/html/storage/.seeded ]; then
