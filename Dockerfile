@@ -36,6 +36,7 @@ RUN apk add --no-cache \
     supervisor \
     sqlite \
     sqlite-dev \
+    mysql-client \
     libpng-dev \
     libjpeg-turbo-dev \
     freetype-dev \
@@ -48,11 +49,13 @@ RUN apk add --no-cache \
 RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install \
     pdo_sqlite \
+    pdo_mysql \
     gd \
     mbstring \
     zip \
     bcmath \
-    opcache
+    opcache \
+    pcntl
 
 # Install Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
